@@ -879,7 +879,7 @@ export default function ScheduleScreen() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
             <Chip label="Upcoming" active={fromDate === todayYMD && !toDate} onPress={() => { setFromDate(todayYMD); setToDate(''); }} />
             <Chip label="This month" active={fromDate === monthStart && toDate === monthEnd} onPress={() => { setFromDate(monthStart); setToDate(monthEnd); }} />
-            <Chip label="Clear" active={false} onPress={() => { setFromDate(''); setToDate(''); }} />
+            <Chip label="All" active={!fromDate && !toDate} onPress={() => { setFromDate(''); setToDate(''); }} />
           </View>
           {fromDate && toDate && fromDate > toDate ? (
             <Text style={{ color: colors.red, fontSize: 12, marginTop: spacing.sm }}>

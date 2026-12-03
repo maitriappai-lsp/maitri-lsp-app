@@ -522,7 +522,7 @@ function ResourcesTab() {
                   onPress={() =>
                     Alert.alert('Delete resource', `Remove ${r.name}?`, [
                       { text: 'Cancel', style: 'cancel' },
-                      { text: 'Delete', style: 'destructive', onPress: () => deleteRecord('resources', r.id) },
+                      { text: 'Delete', style: 'destructive', onPress: () => deleteRecord('resources', r.id).catch((e) => Alert.alert('Cannot delete', e.message || 'Please try again.')) },
                     ])
                   }
                 />
@@ -560,6 +560,34 @@ function BeneficiariesTab() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
 
+  // School name -> true when expanded (all schools start collapsed).
+  const [openSchools, setOpenSchools] = useState({});
+
+  // Schools A-Z; inside each school, classes in natural order (Class 2 before
+  // Class 10), then by section.
+  const schoolGroups = useMemo(() => {
+    const cmp = (x, y) => String(x || '').localeCompare(String(y || ''), undefined, { sensitivity: 'base', numeric: true });
+    const bySchool = new Map();
+    for (const b of db.beneficiaries) {
+      const name = b.school || 'No school name';
+      if (!bySchool.has(name)) bySchool.set(name, []);
+      bySchool.get(name).push(b);
+    }
+    return [...bySchool.entries()]
+      .sort(([x], [y]) => cmp(x, y))
+      .map(([name, rows]) => ({ name, rows: rows.sort((x, y) => cmp(x.class, y.class) || cmp(x.section, y.section)) }));
+  }, [db.beneficiaries]);
+
+  const allSchoolsOpen = schoolGroups.length > 0 && schoolGroups.every((g) => openSchools[g.name]);
+  function toggleSchool(name) {
+    setOpenSchools((prev) => ({ ...prev, [name]: !prev[name] }));
+  }
+  function setAllSchools(open) {
+    const next = {};
+    schoolGroups.forEach((g) => (next[g.name] = open));
+    setOpenSchools(next);
+  }
+
   function selectGeo(id) {
     setGeoId(id);
     const g = db.geo.find((x) => x.id === id);
@@ -583,6 +611,7 @@ function BeneficiariesTab() {
         section,
         geoId: geoId || '',
       });
+      setOpenSchools((prev) => ({ ...prev, [school]: true }));
       Alert.alert('Saved', 'Beneficiary added.', [{ text: 'OK', onPress: () => setShowAdd(false) }]);
       setKlass('');
       setSection('');
@@ -615,6 +644,7 @@ function BeneficiariesTab() {
         section: editSection,
         geoId: editGeoId || '',
       });
+      setOpenSchools((prev) => ({ ...prev, [editSchool]: true }));
       Alert.alert('Saved', 'Beneficiary updated.');
       setEditingId(null);
     } catch (e) {
@@ -656,53 +686,97 @@ function BeneficiariesTab() {
         <PrimaryButton title={saving ? 'Saving...' : 'Add beneficiary'} onPress={add} disabled={saving} />
       </AddModal>
 
-      {[...db.beneficiaries].sort(newestFirstById).map((b) => {
-        const g = getGeo(b.geoId);
-        return editingId === b.id ? (
-          <Card key={b.id}>
-            <SectionLabel>Edit beneficiary</SectionLabel>
-            <SectionLabel>Geofence</SectionLabel>
-            {geoOptions.length > 0 && <Select value={editGeoId} onSelect={selectEditGeo} options={geoOptions} />}
-            <Field label="School" value={editSchool} onChangeText={setEditSchool} />
-            <Field label="Class" value={editKlass} onChangeText={setEditKlass} />
-            <Field label="Section" value={editSection} onChangeText={setEditSection} />
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <View style={{ flex: 1 }}>
-                <PrimaryButton title={savingEdit ? 'Saving...' : 'Save'} onPress={saveEdit} disabled={savingEdit} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <SecondaryButton title="Cancel" onPress={cancelEdit} />
-              </View>
-            </View>
-          </Card>
-        ) : (
-          <Card key={b.id}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <View style={{ flex: 1, marginRight: spacing.sm }}>
-                <Text style={{ fontWeight: '700', color: colors.text }}>{b.school}</Text>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                  {b.id} - {b.class} {b.section}
-                </Text>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                  Geofence: {g ? `${g.school}${g.label ? ' - ' + g.label : ''}` : 'not linked'}
-                </Text>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                <IconButton name="create-outline" color={colors.primary} label="Edit" onPress={() => startEdit(b)} />
-                <IconButton
-                  name="trash-outline"
-                  color={colors.red}
-                  label="Delete"
-                  onPress={() =>
-                    Alert.alert('Delete beneficiary', `Remove ${b.school} ${b.class}?`, [
-                      { text: 'Cancel', style: 'cancel' },
-                      { text: 'Delete', style: 'destructive', onPress: () => deleteRecord('beneficiaries', b.id) },
-                    ])
-                  }
-                />
-              </View>
-            </View>
-          </Card>
+      {schoolGroups.length > 0 && (
+        <View style={{ alignItems: 'flex-end', marginBottom: spacing.sm }}>
+          <TouchableOpacity onPress={() => setAllSchools(!allSchoolsOpen)}>
+            <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>
+              {allSchoolsOpen ? 'Collapse all' : 'Expand all'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {schoolGroups.map((grp) => {
+        const open = Boolean(openSchools[grp.name]);
+        return (
+          <View key={grp.name}>
+            <TouchableOpacity
+              onPress={() => toggleSchool(grp.name)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open }}
+              accessibilityLabel={`${grp.name}, ${grp.rows.length} classes`}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: colors.chipBg,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: 10,
+                paddingVertical: spacing.md,
+                paddingHorizontal: spacing.md,
+                marginBottom: spacing.sm,
+              }}
+            >
+              <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={18} color={colors.text} />
+              <Text style={{ flex: 1, marginLeft: spacing.sm, fontWeight: '800', color: colors.text, fontSize: 15 }} numberOfLines={1}>
+                {grp.name}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                {grp.rows.length} class{grp.rows.length === 1 ? '' : 'es'}
+              </Text>
+            </TouchableOpacity>
+            {open &&
+              grp.rows.map((b) => {
+              const g = getGeo(b.geoId);
+              return editingId === b.id ? (
+                <Card key={b.id}>
+                  <SectionLabel>Edit beneficiary</SectionLabel>
+                  <SectionLabel>Geofence</SectionLabel>
+                  {geoOptions.length > 0 && <Select value={editGeoId} onSelect={selectEditGeo} options={geoOptions} />}
+                  <Field label="School" value={editSchool} onChangeText={setEditSchool} />
+                  <Field label="Class" value={editKlass} onChangeText={setEditKlass} />
+                  <Field label="Section" value={editSection} onChangeText={setEditSection} />
+                  <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                    <View style={{ flex: 1 }}>
+                      <PrimaryButton title={savingEdit ? 'Saving...' : 'Save'} onPress={saveEdit} disabled={savingEdit} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <SecondaryButton title="Cancel" onPress={cancelEdit} />
+                    </View>
+                  </View>
+                </Card>
+              ) : (
+                <Card key={b.id}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <View style={{ flex: 1, marginRight: spacing.sm }}>
+                      <Text style={{ fontWeight: '700', color: colors.text }}>
+                            {[b.class, b.section].filter(Boolean).join(' ') || '--'}
+                          </Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>{b.id}</Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                        Geofence: {g ? `${g.school}${g.label ? ' - ' + g.label : ''}` : 'not linked'}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                      <IconButton name="create-outline" color={colors.primary} label="Edit" onPress={() => startEdit(b)} />
+                      <IconButton
+                        name="trash-outline"
+                        color={colors.red}
+                        label="Delete"
+                        onPress={() =>
+                          Alert.alert('Delete beneficiary', `Remove ${b.school} ${b.class}?`, [
+                            { text: 'Cancel', style: 'cancel' },
+                            { text: 'Delete', style: 'destructive', onPress: () => deleteRecord('beneficiaries', b.id).catch((e) => Alert.alert('Cannot delete', e.message || 'Please try again.')) },
+                          ])
+                        }
+                      />
+                    </View>
+                  </View>
+                </Card>
+              );
+
+              })}
+          </View>
         );
       })}
       <ImportFromExcel label="beneficiaries" table="beneficiaries" columnsHint="School, Class, Section" />
@@ -905,7 +979,7 @@ function CategoriesTab() {
                           onPress={() =>
                             Alert.alert('Delete category', `Remove ${c.pillar} / ${c.topic}?`, [
                               { text: 'Cancel', style: 'cancel' },
-                              { text: 'Delete', style: 'destructive', onPress: () => deleteRecord('categories', c.id) },
+                              { text: 'Delete', style: 'destructive', onPress: () => deleteRecord('categories', c.id).catch((e) => Alert.alert('Cannot delete', e.message || 'Please try again.')) },
                             ])
                           }
                         />
@@ -1064,7 +1138,13 @@ function GeoTab() {
         <PrimaryButton title={saving ? 'Saving...' : 'Add geofence'} onPress={add} disabled={saving} />
       </AddModal>
 
-      {[...db.geo].sort(newestFirstById).map((g) =>
+      {[...db.geo]
+        .sort(
+          (a, b) =>
+            String(a.school || '').localeCompare(String(b.school || ''), undefined, { sensitivity: 'base', numeric: true }) ||
+            String(a.label || '').localeCompare(String(b.label || ''), undefined, { sensitivity: 'base', numeric: true })
+        )
+        .map((g) =>
         editingId === g.id ? (
           <Card key={g.id}>
             <SectionLabel>Edit geofence -- {g.school}</SectionLabel>
@@ -1116,7 +1196,7 @@ function GeoTab() {
                   onPress={() =>
                     Alert.alert('Delete geofence', `Remove ${g.school}${g.label ? ` (${g.label})` : ''}?`, [
                       { text: 'Cancel', style: 'cancel' },
-                      { text: 'Delete', style: 'destructive', onPress: () => deleteRecord('geo', g.id) },
+                      { text: 'Delete', style: 'destructive', onPress: () => deleteRecord('geo', g.id).catch((e) => Alert.alert('Cannot delete', e.message || 'Please try again.')) },
                     ])
                   }
                 />
