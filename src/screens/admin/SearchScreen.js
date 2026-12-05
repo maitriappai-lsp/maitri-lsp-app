@@ -25,7 +25,8 @@
 // existing generic DELETE /api/:table/:id, one call per row) touch the
 // network.
 import React, { useMemo, useState } from 'react';
-import { ScrollView, View, Text, TouchableOpacity, Alert, ActivityIndicator, FlatList } from 'react-native';
+import { View, Text, TouchableOpacity, Alert, ActivityIndicator, FlatList, ScrollView, Modal } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useData } from '../../data/store';
@@ -222,6 +223,83 @@ const TABLE_CONFIGS = [
   },
 ];
 
+// ---- Table-view columns per tab -------------------------------------------
+// label / width (px) / get(row, db) -> text. Widths are fixed so the header
+// and every row line up; the table scrolls sideways when wider than the screen.
+const yesNo = (v) => (v === true ? 'Yes' : v === false ? 'No' : '');
+const TABLE_COLUMNS = {
+  geo: [
+    { label: 'School', width: 170, get: (r) => r.school },
+    { label: 'Label', width: 130, get: (r) => r.label },
+    { label: 'Radius (m)', width: 80, get: (r) => r.radiusMeters },
+    { label: 'Latitude', width: 90, get: (r) => r.lat },
+    { label: 'Longitude', width: 90, get: (r) => r.lng },
+  ],
+  attendance: [
+    { label: 'Date', width: 92, get: (r) => r.date },
+    { label: 'Beneficiary', width: 190, get: (r, db) => beneficiaryLabel(db, r.beneficiaryId) },
+    { label: 'Facilitator', width: 130, get: (r, db) => resourceName(db, r.facilitatorId) },
+    { label: 'In', width: 64, get: (r) => r.timeIn },
+    { label: 'Out', width: 64, get: (r) => r.timeOut },
+    { label: 'Geo verified', width: 84, get: (r) => yesNo(r.geoVerified) },
+  ],
+  schedule: [
+    { label: 'Date', width: 92, get: (r) => r.date },
+    { label: 'Time', width: 64, get: (r) => r.time },
+    { label: 'Beneficiary', width: 190, get: (r, db) => beneficiaryLabel(db, r.beneficiaryId) },
+    { label: 'Facilitator', width: 130, get: (r, db) => resourceName(db, r.facilitatorId) },
+    { label: 'Assistant', width: 120, get: (r, db) => (r.assistantId ? resourceName(db, r.assistantId) : '') },
+    { label: 'Category', width: 190, get: (r, db) => categoryLabel(db, r.categoryId) },
+  ],
+  psr: [
+    { label: 'Date', width: 92, get: (r) => r.date },
+    { label: 'Beneficiary', width: 190, get: (r, db) => beneficiaryLabel(db, r.beneficiaryId) },
+    { label: 'Facilitator', width: 130, get: (r, db) => resourceName(db, r.facilitatorId) },
+    { label: 'Category', width: 190, get: (r, db) => categoryLabel(db, r.categoryId) },
+    { label: 'RAG', width: 64, get: (r) => r.rag },
+    { label: 'Tracker RAG', width: 90, get: (r) => r.trackerRagStatus },
+    { label: 'Present', width: 64, get: (r) => r.studentsPresent },
+  ],
+  resources: [
+    { label: 'Name', width: 150, get: (r) => r.name },
+    { label: 'Role', width: 110, get: (r) => r.role },
+    { label: 'Type', width: 90, get: (r) => r.type },
+    { label: 'Phone', width: 110, get: (r) => r.phone },
+    { label: 'Email', width: 180, get: (r) => r.email },
+    { label: 'Contract start', width: 96, get: (r) => r.contractStart },
+    { label: 'Contract end', width: 96, get: (r) => r.contractEnd },
+    { label: 'Status', width: 72, get: (r) => (r.active === false ? 'Inactive' : 'Active') },
+  ],
+  beneficiaries: [
+    { label: 'School', width: 180, get: (r) => r.school },
+    { label: 'Class', width: 80, get: (r) => r.class },
+    { label: 'Section', width: 72, get: (r) => r.section },
+    { label: 'Geofence', width: 180, get: (r, db) => (r.geoId ? geoLabel(db, r.geoId) : '') },
+  ],
+  categories: [
+    { label: 'Pillar', width: 130, get: (r) => r.pillar },
+    { label: 'Topic', width: 180, get: (r) => r.topic },
+    { label: 'Sub-topic', width: 160, get: (r) => r.subtopic },
+  ],
+  uploads: [
+    { label: 'Date', width: 92, get: (r) => r.date },
+    { label: 'File', width: 170, get: (r) => r.fileName },
+    { label: 'Beneficiary', width: 190, get: (r, db) => beneficiaryLabel(db, r.beneficiaryId) },
+    { label: 'Facilitator', width: 130, get: (r, db) => resourceName(db, r.facilitatorId) },
+    { label: 'Category', width: 190, get: (r, db) => categoryLabel(db, r.categoryId) },
+    { label: 'Description', width: 170, get: (r) => r.description },
+  ],
+  content: [
+    { label: 'Date', width: 92, get: (r) => r.date },
+    { label: 'Title', width: 190, get: (r) => r.title },
+    { label: 'Type', width: 64, get: (r) => r.fileType },
+    { label: 'Level', width: 72, get: (r) => r.gradeLevel },
+    { label: 'Category', width: 190, get: (r, db) => categoryLabel(db, r.categoryId) },
+    { label: 'Uploaded by', width: 130, get: (r, db) => (r.uploadedBy ? resourceName(db, r.uploadedBy) : '') },
+  ],
+};
+const SELECT_COL_WIDTH = 40;
+
 export default function SearchScreen() {
   const { db, deleteRecord } = useData();
   const { currentUser } = useAuth();
@@ -233,8 +311,12 @@ export default function SearchScreen() {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [expandedId, setExpandedId] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [viewMode, setViewMode] = useState('table'); // 'table' | 'list'
+  const [detailItem, setDetailItem] = useState(null); // row shown in the details sheet (table view)
 
   const config = TABLE_CONFIGS.find((c) => c.key === activeKey);
+  const columns = TABLE_COLUMNS[config.key] || [];
+  const tableWidth = SELECT_COL_WIDTH + columns.reduce((sum, c) => sum + c.width, 0);
 
   function switchTable(key) {
     setActiveKey(key);
@@ -243,6 +325,7 @@ export default function SearchScreen() {
     setToDate('');
     setSelectedIds(new Set());
     setExpandedId(null);
+    setDetailItem(null);
   }
 
   const allRows = db[config.dbKey] || [];
@@ -443,49 +526,45 @@ export default function SearchScreen() {
     <Screen>
       <Text style={{ fontSize: 20, fontWeight: '800', color: colors.text, marginBottom: spacing.sm }}>Search</Text>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ height: 40, flexGrow: 0, marginBottom: spacing.md }}
-        contentContainerStyle={{ flexDirection: 'row', alignItems: 'center' }}
-      >
+      {/* Small chips that wrap onto a second line, so no sideways scrolling. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: spacing.sm }}>
         {TABLE_CONFIGS.map((c) => {
           const active = c.key === activeKey;
           return (
             <TouchableOpacity
               key={c.key}
               onPress={() => switchTable(c.key)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               style={{
-                height: 32,
+                height: 28,
                 justifyContent: 'center',
-                paddingHorizontal: 12,
+                paddingHorizontal: 8,
                 marginRight: spacing.xs,
-                borderRadius: 16,
+                marginBottom: spacing.xs,
+                borderRadius: 14,
                 borderWidth: 1,
                 borderColor: active ? colors.primary : colors.border,
                 backgroundColor: active ? colors.primary : colors.chipBg,
               }}
             >
-              <Text
-                numberOfLines={1}
-                style={{ fontSize: 13, fontWeight: '600', color: active ? '#fff' : colors.text }}
-              >
+              <Text numberOfLines={1} style={{ fontSize: 11.5, fontWeight: '600', color: active ? '#fff' : colors.text }}>
                 {c.label}
               </Text>
             </TouchableOpacity>
           );
         })}
-      </ScrollView>
+      </View>
 
-      <Field label="Search" value={query} onChangeText={setQuery} placeholder={`Search ${config.label}...`} />
+      <Field compact label="Search" value={query} onChangeText={setQuery} placeholder={`Search ${config.label}...`} />
 
       {config.dateField && (
-        <View style={{ flexDirection: 'row', gap: spacing.md }}>
+        <View style={{ flexDirection: 'row', gap: spacing.sm }}>
           <View style={{ flex: 1 }}>
-            <DateField label="From" value={fromDate} onChange={setFromDate} />
+            <DateField compact label="From" value={fromDate} onChange={setFromDate} />
           </View>
           <View style={{ flex: 1 }}>
-            <DateField label="To" value={toDate} onChange={setToDate} />
+            <DateField compact label="To" value={toDate} onChange={setToDate} />
           </View>
         </View>
       )}
@@ -499,59 +578,201 @@ export default function SearchScreen() {
             {selectedIds.size > 0 ? 'Clear selection' : 'Select all shown'}
           </Text>
         </TouchableOpacity>
+        {[
+          { mode: 'table', icon: 'grid-outline', label: 'Table view' },
+          { mode: 'list', icon: 'list-outline', label: 'List view' },
+        ].map((v) => (
+          <TouchableOpacity
+            key={v.mode}
+            onPress={() => setViewMode(v.mode)}
+            accessibilityRole="button"
+            accessibilityLabel={v.label}
+            accessibilityState={{ selected: viewMode === v.mode }}
+            style={{
+              marginLeft: spacing.sm,
+              width: 30,
+              height: 30,
+              borderRadius: 8,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: viewMode === v.mode ? colors.primary : colors.chipBg,
+            }}
+          >
+            <Ionicons name={v.icon} size={17} color={viewMode === v.mode ? '#fff' : colors.text} />
+          </TouchableOpacity>
+        ))}
       </View>
 
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: spacing.md }}
-        ListEmptyComponent={<Text style={{ color: colors.textMuted, padding: spacing.md }}>No matching records.</Text>}
-        renderItem={({ item }) => {
-          const selected = selectedIds.has(item.id);
-          const expanded = expandedId === item.id;
-          return (
-            <Card style={{ paddingVertical: spacing.sm }}>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                <TouchableOpacity onPress={() => toggleSelect(item.id)} style={{ padding: 4, marginRight: spacing.sm }}>
+      {viewMode === 'table' ? (
+        <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator style={{ flex: 1 }}>
+          <View style={{ width: tableWidth }}>
+            {/* Header row: select-all box + column titles */}
+            <View style={{ flexDirection: 'row', backgroundColor: colors.chipBg, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border }}>
+              <TouchableOpacity
+                onPress={selectedIds.size > 0 ? clearSelection : selectAllShown}
+                accessibilityRole="button"
+                accessibilityLabel={selectedIds.size > 0 ? 'Clear selection' : 'Select all shown'}
+                style={{ width: SELECT_COL_WIDTH, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <View
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 4,
+                    borderWidth: 2,
+                    borderColor: selectedIds.size > 0 ? colors.primary : colors.textMuted,
+                    backgroundColor: selectedIds.size > 0 ? colors.primary : 'transparent',
+                  }}
+                />
+              </TouchableOpacity>
+              {columns.map((col) => (
+                <View key={col.label} style={{ width: col.width, paddingVertical: 8, paddingHorizontal: 6, borderLeftWidth: 1, borderLeftColor: colors.border }}>
+                  <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '800', color: colors.text }}>
+                    {col.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            <FlatList
+              data={filtered}
+              keyExtractor={(item) => item.id}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingBottom: spacing.md }}
+              ListEmptyComponent={<Text style={{ color: colors.textMuted, padding: spacing.md }}>No matching records.</Text>}
+              renderItem={({ item, index }) => {
+                const selected = selectedIds.has(item.id);
+                return (
                   <View
                     style={{
-                      width: 22,
-                      height: 22,
-                      borderRadius: 5,
-                      borderWidth: 2,
-                      borderColor: selected ? colors.primary : colors.border,
-                      backgroundColor: selected ? colors.primary : 'transparent',
-                      alignItems: 'center',
-                      justifyContent: 'center',
+                      flexDirection: 'row',
+                      backgroundColor: selected ? colors.chipBg : index % 2 === 0 ? colors.card : colors.bg,
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
                     }}
                   >
-                    {selected && <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{'\u2713'}</Text>}
+                    <TouchableOpacity
+                      onPress={() => toggleSelect(item.id)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      style={{ width: SELECT_COL_WIDTH, alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <View
+                        style={{
+                          width: 18,
+                          height: 18,
+                          borderRadius: 4,
+                          borderWidth: 2,
+                          borderColor: selected ? colors.primary : colors.border,
+                          backgroundColor: selected ? colors.primary : 'transparent',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {selected && <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>{'\u2713'}</Text>}
+                      </View>
+                    </TouchableOpacity>
+                    {/* Tapping a row opens its full details */}
+                    <TouchableOpacity activeOpacity={0.6} onPress={() => setDetailItem(item)} style={{ flexDirection: 'row' }}>
+                      {columns.map((col) => {
+                        const v = col.get(item, db);
+                        return (
+                          <View
+                            key={col.label}
+                            style={{ width: col.width, paddingVertical: 8, paddingHorizontal: 6, borderLeftWidth: 1, borderLeftColor: colors.border, justifyContent: 'center' }}
+                          >
+                            <Text numberOfLines={2} style={{ fontSize: 12, color: colors.text }}>
+                              {v === undefined || v === null || v === '' ? '\u2014' : String(v)}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </TouchableOpacity>
                   </View>
-                </TouchableOpacity>
-                <TouchableOpacity style={{ flex: 1 }} onPress={() => setExpandedId(expanded ? null : item.id)}>
-                  <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }}>{config.summary(item, db)}</Text>
-                  <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>
-                    {expanded ? 'Hide details \u25be' : 'Show details \u25b8'}
-                  </Text>
-                  {expanded && (
-                    <View style={{ marginTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm }}>
-                      {Object.entries(item)
-                        .filter(([k]) => !HIDDEN_DETAIL_FIELDS.has(k))
-                        .map(([k, v]) => (
-                          <Text key={k} style={{ color: colors.text, fontSize: 12, marginBottom: 2 }}>
-                            <Text style={{ color: colors.textMuted }}>{friendlyKey(k)}: </Text>
-                            {renderDetailValue(k, v, db)}
-                          </Text>
-                        ))}
+                );
+              }}
+            />
+          </View>
+        </ScrollView>
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => item.id}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: spacing.md }}
+          ListEmptyComponent={<Text style={{ color: colors.textMuted, padding: spacing.md }}>No matching records.</Text>}
+          renderItem={({ item }) => {
+            const selected = selectedIds.has(item.id);
+            const expanded = expandedId === item.id;
+            return (
+              <Card style={{ paddingVertical: spacing.sm }}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                  <TouchableOpacity onPress={() => toggleSelect(item.id)} style={{ padding: 4, marginRight: spacing.sm }}>
+                    <View
+                      style={{
+                        width: 22,
+                        height: 22,
+                        borderRadius: 5,
+                        borderWidth: 2,
+                        borderColor: selected ? colors.primary : colors.border,
+                        backgroundColor: selected ? colors.primary : 'transparent',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {selected && <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>{'\u2713'}</Text>}
                     </View>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </Card>
-          );
-        }}
-      />
+                  </TouchableOpacity>
+                  <TouchableOpacity style={{ flex: 1 }} onPress={() => setExpandedId(expanded ? null : item.id)}>
+                    <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }}>{config.summary(item, db)}</Text>
+                    <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>
+                      {expanded ? 'Hide details \u25be' : 'Show details \u25b8'}
+                    </Text>
+                    {expanded && (
+                      <View style={{ marginTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm }}>
+                        {Object.entries(item)
+                          .filter(([k]) => !HIDDEN_DETAIL_FIELDS.has(k))
+                          .map(([k, v]) => (
+                            <Text key={k} style={{ color: colors.text, fontSize: 12, marginBottom: 2 }}>
+                              <Text style={{ color: colors.textMuted }}>{friendlyKey(k)}: </Text>
+                              {renderDetailValue(k, v, db)}
+                            </Text>
+                          ))}
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </Card>
+            );
+          }}
+        />
+      )}
+
+      <Modal visible={!!detailItem} animationType="slide" transparent onRequestClose={() => setDetailItem(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: colors.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: spacing.lg, maxHeight: '85%' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md }}>
+              <Text style={{ flex: 1, marginRight: spacing.md, fontSize: 15, fontWeight: '800', color: colors.text }} numberOfLines={2}>
+                {detailItem ? config.summary(detailItem, db) : ''}
+              </Text>
+              <TouchableOpacity onPress={() => setDetailItem(null)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 15, fontWeight: '700' }}>Close</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {detailItem &&
+                Object.entries(detailItem)
+                  .filter(([k]) => !HIDDEN_DETAIL_FIELDS.has(k))
+                  .map(([k, v]) => (
+                    <Text key={k} style={{ color: colors.text, fontSize: 13, marginBottom: 4 }}>
+                      <Text style={{ color: colors.textMuted }}>{friendlyKey(k)}: </Text>
+                      {renderDetailValue(k, v, db)}
+                    </Text>
+                  ))}
+              <View style={{ height: spacing.lg }} />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       <View style={{ flexDirection: 'row', gap: spacing.md, paddingTop: spacing.sm }}>
         <View style={{ flex: 1 }}>

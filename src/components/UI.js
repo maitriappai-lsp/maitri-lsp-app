@@ -47,16 +47,18 @@ export function SectionLabel({ children }) {
   return <Text style={styles.sectionLabel}>{children}</Text>;
 }
 
-export function FieldLabel({ children }) {
-  return <Text style={styles.fieldLabel}>{children}</Text>;
+export function FieldLabel({ children, compact }) {
+  return <Text style={[styles.fieldLabel, compact && { fontSize: 11, marginBottom: 2 }]}>{children}</Text>;
 }
 
-export function Field({ label, ...props }) {
+// `compact` gives a smaller box (less padding, smaller text) for crowded
+// screens; without it the field looks exactly as before.
+export function Field({ label, compact, ...props }) {
   return (
-    <View style={{ marginBottom: spacing.md }}>
-      {label ? <FieldLabel>{label}</FieldLabel> : null}
+    <View style={{ marginBottom: compact ? spacing.sm : spacing.md }}>
+      {label ? <FieldLabel compact={compact}>{label}</FieldLabel> : null}
       <TextInput
-        style={styles.input}
+        style={[styles.input, compact && styles.inputCompact]}
         placeholderTextColor={colors.textMuted}
         {...props}
       />
@@ -239,7 +241,7 @@ export function TimeField({ label, value, onChange, placeholder = 'HH:MM', block
     </View>
   );
 }
-export function DateField({ label, value, onChange, placeholder = 'YYYY-MM-DD', maximumDate, minimumDate }) {
+export function DateField({ label, value, onChange, placeholder = 'YYYY-MM-DD', maximumDate, minimumDate, compact }) {
   // Native date picker wrapped to still read/write plain 'YYYY-MM-DD' strings,
   // so existing state/validation elsewhere doesn't need to change.
   const [show, setShow] = useState(false);
@@ -252,10 +254,10 @@ export function DateField({ label, value, onChange, placeholder = 'YYYY-MM-DD', 
   }
 
   return (
-    <View style={{ marginBottom: spacing.md }}>
-      {label ? <FieldLabel>{label}</FieldLabel> : null}
-      <TouchableOpacity style={styles.selectBox} onPress={() => setShow(true)}>
-        <Text style={[styles.selectBoxText, !value && { color: colors.textMuted }]}>{value || placeholder}</Text>
+    <View style={{ marginBottom: compact ? spacing.sm : spacing.md }}>
+      {label ? <FieldLabel compact={compact}>{label}</FieldLabel> : null}
+      <TouchableOpacity style={[styles.selectBox, compact && styles.selectBoxCompact]} onPress={() => setShow(true)}>
+        <Text style={[styles.selectBoxText, compact && { fontSize: 13 }, !value && { color: colors.textMuted }]}>{value || placeholder}</Text>
         <Text style={styles.selectChevron}>{'\uD83D\uDCC5'}</Text>
       </TouchableOpacity>
       {show &&
@@ -342,6 +344,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     backgroundColor: '#fff',
   },
+  selectBoxCompact: { paddingVertical: 7, paddingHorizontal: spacing.sm },
+  inputCompact: { paddingVertical: 6, paddingHorizontal: spacing.sm, fontSize: 13 },
   selectBoxText: { color: colors.text, fontSize: 15, flex: 1, marginRight: spacing.sm },
   selectChevron: { color: colors.textMuted, fontSize: 12 },
   modalBackdrop: {

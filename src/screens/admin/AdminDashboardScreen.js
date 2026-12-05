@@ -3,8 +3,8 @@
 // one facilitator's activity or all pooled together) and Edit/Delete rights
 // on any PSR/attendance/upload record from the drill-down.
 // Row actions (edit / delete / view) are compact icons.
-import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, View, Alert, TouchableOpacity, Linking, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useMemo, useState, useRef } from 'react';
+import { ScrollView, Text, View, Alert, TouchableOpacity, Linking, Modal, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -71,6 +71,13 @@ function assistantOptions(db, facilitatorId) {
   ];
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// '2026-09-01' -> '01 Sep 2026' (anything unexpected is shown as typed).
+function prettyYMD(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
+  return m ? `${m[3]} ${MONTHS[Number(m[2]) - 1] || m[2]} ${m[1]}` : ymd || '--';
+}
+
 export default function AdminDashboardScreen() {
   const { db, deleteRecord, updateRecord } = useData();
   const { currentUser } = useAuth();
@@ -83,6 +90,10 @@ export default function AdminDashboardScreen() {
   const [to, setTo] = useState(todayLocalYMD());
   const [facilitatorId, setFacilitatorId] = useState('all');
   const [expandedId, setExpandedId] = useState(null);
+  // The date / facilitator / search fields start tucked away so the records
+  // get the screen; the one-line bar above the list shows what is applied.
+  const [showFilters, setShowFilters] = useState(false);
+  const scrollRef = useRef(null);
 
   const [editingAttendanceId, setEditingAttendanceId] = useState(null);
   const [editDate, setEditDate] = useState('');
@@ -317,78 +328,148 @@ export default function AdminDashboardScreen() {
     [attendance, sessions, uploads]
   );
 
+  const facilitatorName = facilitatorId === 'all' ? 'All resources' : facilitators.find((f) => f.id === facilitatorId)?.name || 'All resources';
+  const dateSummary = `${prettyYMD(from)}  \u2192  ${prettyYMD(to)}`;
+  const otherSummary = `${facilitatorName}${query.trim() ? ` \u00b7 "${query.trim()}"` : ''}`;
+
   return (
     <Screen>
-      <Text style={{ fontSize: 20, fontWeight: '800', color: colors.text, marginBottom: spacing.md }}>
-        Programme overview
-      </Text>
-
-      <View style={{ flexDirection: 'row', gap: spacing.md, marginBottom: spacing.sm }}>
-        <View style={{ flex: 1 }}>
-          <DateField label="From" value={from} onChange={setFrom} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <DateField label="To" value={to} onChange={setTo} />
-        </View>
-      </View>
-
-      <Select
-        label="Facilitator"
-        value={facilitatorId}
-        onSelect={setFacilitatorId}
-        options={[{ value: 'all', label: 'All resources' }, ...facilitators.map((f) => ({ value: f.id, label: f.name }))]}
-      />
-
-      <Card style={{ paddingVertical: spacing.sm }}>
-        <View style={{ flexDirection: 'row' }}>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{summary.daysPresent}</Text>
-            <Text style={{ color: colors.textMuted, fontSize: 10 }}>Days</Text>
-          </View>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{summary.attendanceRecords}</Text>
-            <Text style={{ color: colors.textMuted, fontSize: 10 }}>Attend</Text>
-          </View>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{summary.sessionRecords}</Text>
-            <Text style={{ color: colors.textMuted, fontSize: 10 }}>Sessions</Text>
-          </View>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{summary.fileUploads}</Text>
-            <Text style={{ color: colors.textMuted, fontSize: 10 }}>Files</Text>
-          </View>
-        </View>
-      </Card>
-
-      <Field
-        label="Search beneficiary, class, facilitator, remarks, feedback, RAG or category"
-        value={query}
-        onChangeText={setQuery}
-        placeholder="e.g. empathy, red, Canal road"
-      />
-
-      <View style={{ flexDirection: 'row', marginBottom: spacing.sm }}>
+      {/* Compact header: tabs, a one-line filter summary and Export. The fields
+          themselves sit in a panel at the top of the scrolling list. */}
+      <View style={{ flexDirection: 'row', marginBottom: spacing.xs }}>
         {TABS.map((t) => (
           <Chip key={t} label={t} active={tab === t} onPress={() => setTab(t)} />
         ))}
       </View>
 
       {tab === 'Sessions' && (
-        <View style={{ flexDirection: 'row', marginBottom: spacing.sm }}>
+        <View style={{ flexDirection: 'row', marginBottom: spacing.xs }}>
           {RAG_FILTERS.map((r) => (
             <Chip key={r} label={r} active={ragFilter === r} onPress={() => setRagFilter(r)} />
           ))}
         </View>
       )}
 
-      <SecondaryButton
-        title={exporting ? 'Exporting...' : `Export ${tab === 'Attendance' ? 'attendance' : tab === 'Uploads' ? 'uploads' : 'sessions'} to Excel`}
-        onPress={exportToExcel}
-        disabled={exporting}
-        style={{ marginBottom: spacing.md }}
-      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.sm }}>
+        <TouchableOpacity
+          onPress={() => {
+            const next = !showFilters;
+            setShowFilters(next);
+            if (next) scrollRef.current?.scrollTo({ y: 0, animated: true });
+          }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showFilters }}
+          accessibilityLabel={`Filters: ${dateSummary}, ${otherSummary}. Tap to ${showFilters ? 'hide' : 'change'}`}
+          style={{
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 10,
+            backgroundColor: colors.card,
+            paddingVertical: 10,
+            paddingHorizontal: spacing.md,
+          }}
+        >
+          <Ionicons name="calendar-outline" size={20} color={colors.primary} />
+          <View style={{ flex: 1, marginLeft: spacing.md }}>
+            <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>
+              {dateSummary}
+            </Text>
+            <Text numberOfLines={1} style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+              {otherSummary}
+            </Text>
+          </View>
+          <Ionicons name={showFilters ? 'chevron-up' : 'chevron-down'} size={20} color={colors.textMuted} />
+        </TouchableOpacity>
+      </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      {/* Top-right corner of the list: record count on the left, Export on the right. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm }}>
+        <Text style={{ color: colors.textMuted, fontSize: 12, flex: 1, marginRight: spacing.sm }} numberOfLines={1}>
+          {tab === 'Attendance'
+            ? `${attendance.length} attendance record${attendance.length === 1 ? '' : 's'}`
+            : tab === 'Uploads'
+            ? `${uploads.length} upload${uploads.length === 1 ? '' : 's'}`
+            : `${sessions.length} session record${sessions.length === 1 ? '' : 's'}`}
+        </Text>
+        <TouchableOpacity
+          onPress={exportToExcel}
+          disabled={exporting}
+          accessibilityRole="button"
+          accessibilityLabel={`Export ${tab === 'Attendance' ? 'attendance' : tab === 'Uploads' ? 'uploads' : 'sessions'} to Excel`}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            minHeight: 38,
+            borderRadius: 19,
+            borderWidth: 1,
+            borderColor: colors.primary,
+            backgroundColor: colors.card,
+            paddingHorizontal: 14,
+            opacity: exporting ? 0.6 : 1,
+          }}
+        >
+          {exporting ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Ionicons name="download-outline" size={18} color={colors.primary} />
+          )}
+          <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 13, marginLeft: 6 }}>
+            {exporting ? 'Exporting...' : 'Export to Excel'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {showFilters && (
+          // Plain View, not a Card: no side padding, so the fields get the full width.
+          <View style={{ marginBottom: spacing.xs }}>
+            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              <View style={{ flex: 1 }}>
+                <DateField label="From" value={from} onChange={setFrom} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <DateField label="To" value={to} onChange={setTo} />
+              </View>
+            </View>
+            <Select
+              label="Facilitator"
+              value={facilitatorId}
+              onSelect={setFacilitatorId}
+              options={[{ value: 'all', label: 'All resources' }, ...facilitators.map((f) => ({ value: f.id, label: f.name }))]}
+            />
+            <Field
+              label="Search"
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Beneficiary, class, facilitator, remarks, RAG, category"
+            />
+          </View>
+        )}
+
+        <Card style={{ paddingVertical: spacing.sm }}>
+          <View style={{ flexDirection: 'row' }}>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{summary.daysPresent}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 10 }}>Days</Text>
+            </View>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{summary.attendanceRecords}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 10 }}>Attend</Text>
+            </View>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{summary.sessionRecords}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 10 }}>Sessions</Text>
+            </View>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>{summary.fileUploads}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 10 }}>Files</Text>
+            </View>
+          </View>
+        </Card>
+
         {tab === 'Overview' && (
           <Card>
             <Text style={{ fontWeight: '700', color: colors.text, marginBottom: spacing.sm }}>

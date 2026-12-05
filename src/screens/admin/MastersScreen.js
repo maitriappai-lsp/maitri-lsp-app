@@ -23,7 +23,6 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
 import { ROLE_OPTIONS, isFullAdmin } from '../../utils/roles';
 import { useAuth } from '../../context/AuthContext';
-import { newestFirstById } from '../../utils/sort';
 import { useData } from '../../data/store';
 import { apiPost } from '../../data/api';
 import { todayLocalYMD } from '../../utils/date';
@@ -455,7 +454,9 @@ function ResourcesTab() {
         <PrimaryButton title={saving ? 'Saving...' : 'Add resource'} onPress={addResource} disabled={saving} />
       </AddModal>
 
-      {[...db.resources].sort(newestFirstById).map((r) => {
+      {[...db.resources]
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base', numeric: true }))
+        .map((r) => {
         const isActive = r.active !== false;
         return editingId === r.id ? (
           <Card key={r.id}>
@@ -817,9 +818,8 @@ function CategoriesTab() {
   // Pillar-wise grouping: pillar name -> true when expanded (collapsed by default).
   const [openPillars, setOpenPillars] = useState({});
 
-  // Known pillars in their standard order first, then any other pillar names
-  // found in the data (e.g. from an Excel import) alphabetically. Within a
-  // pillar: by topic, then sub-topic. Pillars with no records are left out.
+  // Pillars A-Z; within a pillar: by topic, then sub-topic, also A-Z.
+  // Pillars with no records are left out.
   const pillarGroups = useMemo(() => {
     const byPillar = new Map();
     for (const c of db.categories) {
@@ -827,18 +827,14 @@ function CategoriesTab() {
       if (!byPillar.has(name)) byPillar.set(name, []);
       byPillar.get(name).push(c);
     }
-    const rank = (name) => {
-      const i = PILLARS.indexOf(name);
-      return i === -1 ? PILLARS.length : i;
-    };
     return [...byPillar.entries()]
-      .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+      .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }))
       .map(([name, rows]) => ({
         name,
         rows: rows.sort(
           (x, y) =>
-            String(x.topic || '').localeCompare(String(y.topic || '')) ||
-            String(x.subtopic || '').localeCompare(String(y.subtopic || ''))
+            String(x.topic || '').localeCompare(String(y.topic || ''), undefined, { sensitivity: 'base', numeric: true }) ||
+            String(x.subtopic || '').localeCompare(String(y.subtopic || ''), undefined, { sensitivity: 'base', numeric: true })
         ),
       }));
   }, [db.categories]);
