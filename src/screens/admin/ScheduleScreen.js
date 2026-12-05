@@ -29,8 +29,8 @@ import { parseTimeToMinutes, todayLocalYMD, toLocalYMD } from '../../utils/date'
 import { upcomingThenPast } from '../../utils/sort';
 import { beneficiaryLabel } from '../../utils/beneficiary';
 
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-const DAY_INDEX = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5 };
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAY_INDEX = { Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6 };
 const FREQUENCIES = ['Weekly', 'Fortnightly', 'Monthly'];
 const FREQUENCY_DAYS = { Weekly: 7, Fortnightly: 14, Monthly: 28 }; // Monthly = every 4 weeks, confirmed
 
