@@ -29,6 +29,8 @@ import { ScrollView, View, Text, TouchableOpacity, Alert, ActivityIndicator, Fla
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useData } from '../../data/store';
+import { useAuth } from '../../context/AuthContext';
+import { isFullAdmin } from '../../utils/roles';
 import { apiGet } from '../../data/api';
 import { Screen, Card, Chip, Field, DateField, PrimaryButton, SecondaryButton } from '../../components/UI';
 import { colors, spacing } from '../../theme';
@@ -222,6 +224,8 @@ const TABLE_CONFIGS = [
 
 export default function SearchScreen() {
   const { db, deleteRecord } = useData();
+  const { currentUser } = useAuth();
+  const canDelete = isFullAdmin(currentUser?.role); // Programme Admin: Search is read/export only
   const [activeKey, setActiveKey] = useState(TABLE_CONFIGS[0].key);
   const [query, setQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -557,6 +561,7 @@ export default function SearchScreen() {
             disabled={busy}
           />
         </View>
+        {canDelete && (
         <View style={{ flex: 1 }}>
           <PrimaryButton
             title={busy ? 'Working...' : `Delete ${selectedIds.size > 0 ? 'selected' : 'all'}`}
@@ -565,6 +570,7 @@ export default function SearchScreen() {
             style={{ backgroundColor: colors.red }}
           />
         </View>
+        )}
       </View>
       {busy && <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.sm }} />}
     </Screen>

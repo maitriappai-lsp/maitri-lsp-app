@@ -8,6 +8,7 @@ import AdminTabs from './AdminTabs';
 import { colors, spacing } from '../theme';
 import { todayLocalYMD, nowHHMM } from '../utils/date';
 import { stopPresenceMonitor } from '../background/presenceTask';
+import { isAdminRole } from '../utils/roles';
 
 function TopBar() {
   const { currentUser, logout } = useAuth();
@@ -61,7 +62,7 @@ function TopBar() {
         <View>
           <Text style={{ fontWeight: '700', color: colors.text }}>{currentUser?.name}</Text>
           <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '700' }}>
-            {currentUser?.role === 'Admin' ? 'Programme Admin' : currentUser?.role === 'Facilitator' ? 'LSP Resource' : currentUser?.role}
+            {currentUser?.role === 'Facilitator' ? 'LSP Resource' : currentUser?.role}
           </Text>
         </View>
       </View>
@@ -91,7 +92,7 @@ export default function RootNavigator() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <TopBar />
       <View style={{ flex: 1 }}>
-        {currentUser.role === 'Admin' ? <AdminTabs /> : <FacilitatorTabs />}
+        {isAdminRole(currentUser.role) ? <AdminTabs /> : <FacilitatorTabs />}
       </View>
     </View>
   );

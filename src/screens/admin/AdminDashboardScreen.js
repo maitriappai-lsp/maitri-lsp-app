@@ -14,7 +14,8 @@ import { Screen, Card, Field, Chip, RagChip, PrimaryButton, SecondaryButton, Sel
 import { colors, spacing, ragColor } from '../../theme';
 import { todayLocalYMD, isFutureTime } from '../../utils/date';
 import { latestFirst } from '../../utils/sort';
-import { isFacilitatorRole } from '../../utils/roles';
+import { isFacilitatorRole, isFullAdmin } from '../../utils/roles';
+import { useAuth } from '../../context/AuthContext';
 import { beneficiaryLabel } from '../../utils/beneficiary';
 
 const TABS = ['Overview', 'Attendance', 'Sessions', 'Uploads'];
@@ -72,6 +73,9 @@ function assistantOptions(db, facilitatorId) {
 
 export default function AdminDashboardScreen() {
   const { db, deleteRecord, updateRecord } = useData();
+  const { currentUser } = useAuth();
+  // Programme Admin can view and edit, but not delete attendance or sessions.
+  const canDelete = isFullAdmin(currentUser?.role);
   const [tab, setTab] = useState('Overview');
   const [ragFilter, setRagFilter] = useState('All');
   const [query, setQuery] = useState('');
@@ -614,6 +618,7 @@ export default function AdminDashboardScreen() {
                       ) : null}
                       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: spacing.xs }}>
                         <IconButton name="create-outline" color={colors.primary} label="Edit" onPress={() => startEditPsr(p)} />
+                        {canDelete && (
                         <IconButton
                           name="trash-outline"
                           color={colors.red}
@@ -625,6 +630,7 @@ export default function AdminDashboardScreen() {
                             ])
                           }
                         />
+                        )}
                       </View>
                     </View>
                   )}
@@ -759,6 +765,7 @@ export default function AdminDashboardScreen() {
                           size={20}
                           onPress={() => startEditAttendance(a)}
                         />
+                        {canDelete && (
                         <IconButton
                           name="trash-outline"
                           color={colors.red}
@@ -779,6 +786,7 @@ export default function AdminDashboardScreen() {
                             ]);
                           }}
                         />
+                        )}
                       </View>
                     </View>
                   </Card>

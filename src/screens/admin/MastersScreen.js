@@ -21,7 +21,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
-import { ROLE_OPTIONS } from '../../utils/roles';
+import { ROLE_OPTIONS, isFullAdmin } from '../../utils/roles';
+import { useAuth } from '../../context/AuthContext';
 import { newestFirstById } from '../../utils/sort';
 import { useData } from '../../data/store';
 import { apiPost } from '../../data/api';
@@ -38,7 +39,10 @@ const TABS = [
 ];
 
 export default function MastersScreen() {
+  const { currentUser } = useAuth();
   const [tab, setTab] = useState('Resources');
+  // Programme Admin has no Settings tab.
+  const visibleTabs = isFullAdmin(currentUser?.role) ? TABS : TABS.filter((t) => t.key !== 'System Parameters');
 
  return (
     <Screen>
@@ -55,7 +59,7 @@ export default function MastersScreen() {
           marginBottom: spacing.md,
         }}
       >
-        {TABS.map((item) => {
+        {visibleTabs.map((item) => {
           const active = tab === item.key;
 
           return (
@@ -103,7 +107,7 @@ export default function MastersScreen() {
       {tab === 'Geo' && <GeoTab />}
       {tab === 'Beneficiaries' && <BeneficiariesTab />}
       {tab === 'Life Skills' && <CategoriesTab />}
-      {tab === 'System Parameters' && <SystemParametersTab />}
+      {tab === 'System Parameters' && isFullAdmin(currentUser?.role) && <SystemParametersTab />}
     </Screen>
   );
 }
@@ -150,7 +154,7 @@ function IconButton({ name, color, label, onPress }) {
 }
 
 // Row above each list: "Resources (5)" on the left, "+" on the right.
-function ListHeader({ title, count, onAdd, addLabel }) {
+function ListHeader({ title, count, onAdd, addLabel, readOnly }) {
   return (
     <View
       style={{
@@ -163,7 +167,7 @@ function ListHeader({ title, count, onAdd, addLabel }) {
       <Text style={{ fontSize: 16, fontWeight: '700', color: colors.text }}>
         {title} ({count})
       </Text>
-      <AddButton onPress={onAdd} label={addLabel} />
+      {!readOnly && <AddButton onPress={onAdd} label={addLabel} />}
     </View>
   );
 }
@@ -260,6 +264,8 @@ function ImportFromExcel({ label, table, columnsHint }) {
 
 function ResourcesTab() {
   const { db, addRecord, updateRecord, deleteRecord, resetPassword, nextId } = useData();
+  const { currentUser } = useAuth();
+  const readOnly = !isFullAdmin(currentUser?.role); // Programme Admin: view only
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [type, setType] = useState('Volunteer');
@@ -412,6 +418,7 @@ function ResourcesTab() {
   return (
     <ScrollView showsVerticalScrollIndicator={false}>
       <ListHeader
+        readOnly={readOnly}
         title="Resources"
         count={db.resources.length}
         onAdd={() => setShowAdd(true)}
@@ -501,7 +508,7 @@ function ResourcesTab() {
                   Contract: {r.contractStart || '—'} to {r.contractEnd || 'open-ended'}
                 </Text>
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', display: readOnly ? 'none' : 'flex' }}>
                 <IconButton name="create-outline" color={colors.primary} label="Edit" onPress={() => startEdit(r)} />
                 <IconButton
                   name="key-outline"
@@ -532,17 +539,21 @@ function ResourcesTab() {
         );
       })}
 
+      {!readOnly && (
       <ImportFromExcel
         label="resources"
         table="resources"
         columnsHint="Name, Phone, Email, Address, Type, Role, Blood Group, Emergency Contact, Contract Start, Contract End"
       />
+      )}
     </ScrollView>
   );
 }
 
 function BeneficiariesTab() {
   const { db, addRecord, updateRecord, deleteRecord, nextId, getGeo } = useData();
+  const { currentUser } = useAuth();
+  const readOnly = !isFullAdmin(currentUser?.role); // Programme Admin: view only
   const geoOptions = db.geo.map((g) => ({ value: g.id, label: `${g.school}${g.label ? ' - ' + g.label : ''}` }));
 
   const [geoId, setGeoId] = useState(geoOptions[0]?.value || '');
@@ -657,6 +668,7 @@ function BeneficiariesTab() {
   return (
     <ScrollView showsVerticalScrollIndicator={false}>
       <ListHeader
+        readOnly={readOnly}
         title="Beneficiaries"
         count={db.beneficiaries.length}
         onAdd={() => setShowAdd(true)}
@@ -757,7 +769,7 @@ function BeneficiariesTab() {
                         Geofence: {g ? `${g.school}${g.label ? ' - ' + g.label : ''}` : 'not linked'}
                       </Text>
                     </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'flex-start', display: readOnly ? 'none' : 'flex' }}>
                       <IconButton name="create-outline" color={colors.primary} label="Edit" onPress={() => startEdit(b)} />
                       <IconButton
                         name="trash-outline"
@@ -779,7 +791,9 @@ function BeneficiariesTab() {
           </View>
         );
       })}
+      {!readOnly && (
       <ImportFromExcel label="beneficiaries" table="beneficiaries" columnsHint="School, Class, Section" />
+      )}
     </ScrollView>
   );
 }
@@ -998,6 +1012,8 @@ function CategoriesTab() {
 
 function GeoTab() {
   const { db, addRecord, updateRecord, deleteRecord, nextId } = useData();
+  const { currentUser } = useAuth();
+  const readOnly = !isFullAdmin(currentUser?.role); // Programme Admin: view only
   const [school, setSchool] = useState('');
   const [label, setLabel] = useState('');
   const [lat, setLat] = useState('');
@@ -1104,6 +1120,7 @@ function GeoTab() {
   return (
     <ScrollView showsVerticalScrollIndicator={false}>
       <ListHeader
+        readOnly={readOnly}
         title="Geofences"
         count={db.geo.length}
         onAdd={() => {
@@ -1187,7 +1204,7 @@ function GeoTab() {
                   {Number(g.lat).toFixed(6)}, {Number(g.lng).toFixed(6)} - {g.radiusMeters}m
                 </Text>
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', display: readOnly ? 'none' : 'flex' }}>
                 <IconButton name="create-outline" color={colors.primary} label="Edit" onPress={() => startEdit(g)} />
                 <IconButton
                   name="trash-outline"
@@ -1205,7 +1222,9 @@ function GeoTab() {
           </Card>
         )
       )}
+      {!readOnly && (
       <ImportFromExcel label="geo" table="geo" columnsHint="School, Label, Latitude, Longitude, Radius Meters" />
+      )}
     </ScrollView>
   );
 }
